@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Perfect Offline Captcha Decoder</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="card">
+    <header>
+      <img src="icons/icon-48.png" alt="" width="32" height="32">
+      <div>
+        <h1>Captcha Decoder</h1>
+        <p class="muted">100% offline · local model</p>
+      </div>
+    </header>
+
+    <section class="status" id="statusBox">
+      <div class="dot" id="statusDot"></div>
+      <div class="status-text" id="statusText">Checking local app…</div>
+    </section>
+
+    <section class="model">
+      <div class="row"><span>Model</span><strong id="modelName">—</strong></div>
+      <div class="progress"><div class="bar" id="progressBar"></div></div>
+      <div class="row small"><span id="progressText">—</span><button id="downloadBtn" class="link" hidden>Download model</button></div>
+    </section>
+
+    <label class="toggle">
+      <input type="checkbox" id="autoSolve" checked>
+      <span>Solve CAPTCHAs automatically on pages</span>
+    </label>
+
+    <div class="buttons">
+      <button id="solveBtn" class="primary">Solve this page</button>
+      <button id="refreshBtn">Refresh</button>
+    </div>
+
+    <details class="advanced">
+      <summary>Connection</summary>
+      <label class="field">
+        <span>Local server</span>
+        <input id="serverUrl" type="url" value="http://127.0.0.1:8790" spellcheck="false">
+      </label>
+      <p class="muted small">Loopback only (127.0.0.1 / localhost). Auto-discovers ports 8790–8794.</p>
+    </details>
+
+    <p class="footer muted small" id="footerText">Zero cloud traffic. Images never leave this computer.</p>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

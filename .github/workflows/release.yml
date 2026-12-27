@@ -1,0 +1,263 @@
+name: Build & Release Offline Captcha Decoder
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tests:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install captchakraken==5.4.0
+      - name: Python unit tests
+        run: python -m unittest discover -s tests -v
+
+  build-desktop:
+    needs: tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            artifact: captcha-decoder-linux-x64
+            sep: ':'
+          - os: macos-latest
+            artifact: perfect-offline-captcha-decoder-macos-arm64
+            sep: ':'
+          - os: windows-latest
+            artifact: perfect-offline-captcha-decoder-windows-x64
+            sep: ';'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Build pointer_states runtime (Linux prebuilt, macOS/Windows from source)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            curl -fL --retry 5 --retry-all-errors "https://github.com/CaptchaKraken/CaptchaKraken/releases/download/pointer-states-b12819/pointer_states-linux-x86_64" -o dist-pointer_states
+            mkdir -p runtime && mv dist-pointer_states runtime/pointer_states && chmod +x runtime/pointer_states
+          else
+            bash native/pointer_states/build.sh
+            mkdir -p runtime
+            if [ -f native/pointer_states/build/pointer_states.exe ]; then cp native/pointer_states/build/pointer_states.exe runtime/; else cp native/pointer_states/build/pointer_states runtime/; fi
+          fi
+          ls -lh runtime
+      - name: Build standalone binary (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          pyinstaller --noconfirm --clean --onefile \
+            --name captcha-decoder-linux-x64 \
+            --add-data "assets:assets" \
+            --add-data "runtime:runtime" \
+            --collect-all captchakraken \
+            run_desktop.py
+          ls -lh dist/
+      - name: Build macOS app bundle & DMG
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          pyinstaller --noconfirm --clean --onedir --windowed \
+            --name "Perfect Offline Captcha Decoder" \
+            --icon "assets/icon.icns" \
+            --osx-bundle-identifier "app.captchadecoder.desktop" \
+            --add-data "assets:assets" \
+            --add-data "runtime:runtime" \
+            --collect-all captchakraken \
+            run_desktop.py
+          APP="dist/Perfect Offline Captcha Decoder.app"
+          cp runtime/pointer_states "$APP/Contents/MacOS/pointer_states"
+          chmod +x "$APP/Contents/MacOS/pointer_states"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/perfect-offline-captcha-decoder-macos-arm64.zip"
+          mkdir -p dist/dmg-stage
+          cp -R "$APP" dist/dmg-stage/
+          ln -s /Applications dist/dmg-stage/Applications
+          hdiutil create -volname "Captcha Decoder" -srcfolder dist/dmg-stage -ov -format UDZO dist/Perfect-Offline-Captcha-Decoder-macos-arm64.dmg
+      - name: Build Windows portable ZIP
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          pyinstaller --noconfirm --clean --onedir \
+            --icon "assets/icon.ico" \
+            --name "PerfectOfflineCaptchaDecoder" \
+            --add-data "assets;assets" \
+            --add-data "runtime;runtime" \
+            --collect-all captchakraken \
+            run_desktop.py
+          stage="dist/Perfect-Offline-Captcha-Decoder-Portable"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp -R "dist/PerfectOfflineCaptchaDecoder/." "$stage/"
+          cp runtime/pointer_states.exe "$stage/pointer_states.exe"
+          echo "portable" > "$stage/portable.txt"
+          cp windows/README-PORTABLE.txt windows/CaptchaDecoder.bat "$stage/"
+          cp LICENSE "$stage/"
+          cp -R browser-extension "$stage/browser-extension"
+          (cd "$stage" && zip -r "../perfect-offline-captcha-decoder-windows-x64-portable.zip" .)
+      - name: Build Linux AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p AppDir/usr/bin AppDir/usr/share/icons/hicolor/256x256/apps AppDir/usr/share/applications
+          cp dist/captcha-decoder-linux-x64 AppDir/usr/bin/captcha-decoder
+          cp runtime/pointer_states AppDir/usr/bin/pointer_states
+          cp assets/icon.png AppDir/captcha-decoder.png
+          cp assets/icon.png AppDir/usr/share/icons/hicolor/256x256/apps/captcha-decoder.png
+          cat > AppDir/app.captchadecoder.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Perfect Offline Captcha Decoder
+          Comment=100% offline local CAPTCHA decoding
+          Exec=captcha-decoder
+          Icon=captcha-decoder
+          Categories=Utility;Security;Network;
+          Terminal=false
+          EOF
+          cat > AppDir/AppRun <<'EOF'
+          #!/usr/bin/env bash
+          HERE="$(dirname "$(readlink -f "$0")")"
+          export PATH="$HERE/usr/bin:$PATH"
+          exec "$HERE/usr/bin/captcha-decoder" "$@"
+          EOF
+          chmod +x AppDir/AppRun
+          curl -fL --retry 5 --retry-all-errors "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -o appimagetool.AppImage
+          chmod +x appimagetool.AppImage
+          ARCH=x86_64 ./appimagetool.AppImage --appimage-extract-and-run AppDir dist/Perfect_Offline_Captcha_Decoder-x86_64.AppImage
+          chmod +x dist/Perfect_Offline_Captcha_Decoder-x86_64.AppImage
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/captcha-decoder-linux-x64
+            dist/*.AppImage
+            dist/*.zip
+            dist/*.dmg
+
+  build-android:
+    needs: tests
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK platform
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.1.0'
+      - name: Prepare signing keystore
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            cat > android/keystore.properties <<EOF
+          storeFile=$RUNNER_TEMP/release.jks
+          storePassword=$KEYSTORE_PASS
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASS
+          EOF
+          else
+            echo "No signing secrets configured — building unsigned release APK."
+          fi
+      - name: Test and build signed APKs
+        run: |
+          cd android
+          gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon --console=plain
+      - name: Collect APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          VERSION="${GITHUB_REF_NAME#v}"
+          [ -n "$VERSION" ] && [ "$VERSION" != "$GITHUB_REF_NAME" ] || VERSION="1.0.0"
+          cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk "dist/perfect-offline-captcha-decoder-v${VERSION}-arm64-v8a.apk"
+          cp android/app/build/outputs/apk/release/app-universal-release.apk "dist/perfect-offline-captcha-decoder-v${VERSION}-universal.apk"
+          ~/Android/Sdk/build-tools/37.0.0/apksigner verify --verbose "dist/perfect-offline-captcha-decoder-v${VERSION}-arm64-v8a.apk" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: dist/*.apk
+
+  build-extensions:
+    needs: tests
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install --upgrade pip
+          pip install captchakraken==5.4.0
+          python scripts/build_desktop_packages.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-source-and-extensions
+          path: |
+            dist/*linux.tar.gz
+            dist/*macos.zip
+            dist/*windows.zip
+            dist/*.zip
+            dist/*.xpi
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-desktop, build-android, build-extensions]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect release files and checksums
+        shell: bash
+        run: |
+          mkdir -p release
+          find artifacts -type f -not -name '*.idsig' -exec cp -n {} release/ \;
+          cd release
+          sha256sum * > SHA256SUMS.txt
+          ls -lh
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --title "Perfect Offline Captcha Decoder $GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" release/* --clobber

@@ -1,0 +1,30 @@
+repository: https://github.com/wilderko/perfect-offline-captcha-decoder
+name: Perfect Offline Captcha Decoder
+summary: 100% offline CAPTCHA decoder powered by CaptchaKraken models from Hugging Face
+description: |
+  Perfect Offline Captcha Decoder runs the best public CaptchaKraken pointer model
+  (Midnight V2 4B Q4) locally on your own computer — clicks, grids, drags, sliders,
+  distorted text and animated challenges — with zero cloud traffic, zero tracking
+  and GrapheneOS-friendly Android support.
+
+  On first launch the desktop application automatically downloads the pinned
+  CaptchaKraken model from Hugging Face (~3.8 GB) with SHA-256 verification and
+  resumable downloads. After that it works 100% offline. The Android application
+  downloads the Apache-2.0 CaptchaOCR PP-OCRv6 Medium ONNX model (~38 MB) and
+  performs on-device text CAPTCHA recognition via ONNX Runtime.
+
+  Browser extensions for Chrome, Brave, Edge, Firefox and LibreWolf automatically
+  detect CAPTCHAs on pages and talk only to the local loopback API
+  (127.0.0.1:8790–8794).
+icon: ./assets/icon.png
+license: MIT
+tags:
+  - captcha
+  - offline
+  - ai
+  - privacy
+  - productivity
+  - security
+match: '.*arm64-v8a.*\.apk$'
+release_notes: ./CHANGELOG.md
+metadata_sources: [github]
