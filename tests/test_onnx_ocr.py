@@ -18,6 +18,14 @@ class CtcTest(unittest.TestCase):
         self.assertEqual(text, "")
         self.assertEqual(conf, 0.0)
 
+    def test_accepts_numpy_logits(self):
+        import numpy as np
+        logits = np.zeros((2, 3), dtype=np.float32)
+        logits[0, 1] = 5.0
+        logits[1, 2] = 5.0
+        text, _ = ctc_decode(logits, ["blank", "A", "B"])
+        self.assertEqual(text, "AB")
+
     def test_out_of_range_class_is_ignored(self):
         logits = [[0.0, 0.0], [0.0, 9.0]]
         text, _ = ctc_decode(logits, ["blank", "A"])

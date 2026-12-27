@@ -41,7 +41,7 @@ class PpOcrOnnxEngine:
 
 def ctc_decode(logits: Sequence[Sequence[float]], charset: Sequence[str]) -> Tuple[str, float]:
     """Greedy CTC decode of [T, C] logits. Index 0 is blank."""
-    if not logits:
+    if len(logits) == 0:
         return "", 0.0
     import math
 
@@ -49,12 +49,13 @@ def ctc_decode(logits: Sequence[Sequence[float]], charset: Sequence[str]) -> Tup
     prev = -1
     probs: List[float] = []
     for row in logits:
-        best = max(range(len(row)), key=lambda i: row[i])
+        vals = [float(v) for v in row]
+        best = max(range(len(vals)), key=lambda i: vals[i])
         if best != 0 and best != prev:
             if best < len(charset):
                 chars.append(charset[best])
-                m = max(row)
-                denom = sum(math.exp(float(v) - float(m)) for v in row)
+                m = max(vals)
+                denom = sum(math.exp(v - m) for v in vals)
                 probs.append(1.0 / denom if denom > 0 else 0.0)
         prev = best
     confidence = sum(probs) / len(probs) if probs else 0.0
