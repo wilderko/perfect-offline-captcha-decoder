@@ -83,7 +83,7 @@ class PpOcrEngine(private val store: ModelStore) {
         if (session != null) return
         synchronized(lock) {
             if (session != null) return
-            if (!store.isInstalled()) {
+            if (!store.isInstalled(ModelRegistry.TEXT_MODEL_ID)) {
                 throw IllegalStateException("Model is not downloaded yet")
             }
             val environment = OrtEnvironment.getEnvironment()
@@ -91,15 +91,16 @@ class PpOcrEngine(private val store: ModelStore) {
             val options = OrtSession.SessionOptions()
             options.setIntraOpNumThreads(minOf(4, Runtime.getRuntime().availableProcessors().coerceAtLeast(1)))
             options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            val s = environment.createSession(store.modelFile().absolutePath, options)
+            val modelFile = store.file(ModelRegistry.TEXT_MODEL_ID, "model_fp16.onnx")
+            val s = environment.createSession(modelFile.absolutePath, options)
             env = environment
             session = s
             inputName = s.inputNames.first()
-            store.readCharset()
+            store.readCharset(ModelRegistry.TEXT_MODEL_ID)
         }
     }
 
-    fun recognize(bitmap: Bitmap, charset: List<String> = store.readCharset()): DecodeResult {
+    fun recognize(bitmap: Bitmap, charset: List<String> = store.readCharset(ModelRegistry.TEXT_MODEL_ID)): DecodeResult {
         load()
         synchronized(lock) {
             val activeSession = session ?: throw IllegalStateException("Engine not loaded")

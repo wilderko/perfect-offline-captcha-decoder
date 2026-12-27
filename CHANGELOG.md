@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.1.0 (2026-12-27)
+
+### Changed
+- **Android now runs the best public CaptchaKraken model: Midnight V2 4B Q4**
+  (`CaptchaKraken/MidnightV2-4B-GGUF`, 3.42 GB, LGPL-3.0-only). The APK bundles a
+  pinned arm64 `pointer_states` helper (llama.cpp b12819, static CPU build) and
+  runs the pointer heads directly in Kotlin (`PointerHeads.kt`, verified against
+  the upstream Python reference packed decision vector). Handles clicks, grids,
+  drags, sliders, hold and animated challenges fully on-device, with a 38 MB
+  Apache-2.0 PP-OCRv6 ONNX model automatically downloaded as the text-CAPTCHA
+  path. APK shrinks to 27 MB (arm64-v8a).
+- Parallel chunked model downloads (8 connections, resumable chunks) in Android.
+- Foreground service keeps the local browser API and in-flight inference alive
+  when the app is backgrounded; loopback API survives Activity recreation.
+
+### Fixed
+- ONNX Runtime 1.32 telemetry provider removed and telemetry explicitly disabled.
+
 ## v1.0.0 (2026-12-27)
 
 ### Added

@@ -37,7 +37,7 @@ class ServerTest(unittest.TestCase):
         status, headers, data = self.request("/api/bootstrap")
         self.assertEqual(status, 200)
         self.assertEqual(data["app_id"], "captchadecoder")
-        self.assertEqual(data["version"], "1.0.0")
+        self.assertEqual(data["version"], "1.1.0")
         self.assertGreater(data["port"], 0)
 
     def test_solve_returns_actions_with_fake_engine(self):

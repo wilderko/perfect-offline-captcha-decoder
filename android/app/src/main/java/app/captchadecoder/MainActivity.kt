@@ -42,6 +42,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -89,7 +90,8 @@ class MainActivity : ComponentActivity() {
                         onPick = { pickImage.launch("image/*") },
                         onDecode = { viewModel.decodeImage() },
                         onDownload = { viewModel.ensureModelDownload() },
-                        onCopy = { copyResult(state.resultText) },
+                        onCopy = { copyResult(state.resultText ?: state.actionsJson) },
+                        onTextMode = { viewModel.setTextMode(it) },
                     )
                 }
             }
@@ -127,6 +129,7 @@ private fun DecoderScreen(
     onDecode: () -> Unit,
     onDownload: () -> Unit,
     onCopy: () -> Unit,
+    onTextMode: (Boolean) -> Unit,
 ) {
     val cardColor = MaterialTheme.colorScheme.surface
     val border = MaterialTheme.colorScheme.outline
@@ -169,9 +172,14 @@ private fun DecoderScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                Text(ModelRegistry.androidModel.title, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                Text(ModelRegistry.krakenV12.title, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 Text(
-                    "Hugging Face: ${ModelRegistry.androidModel.sourceUrl.removePrefix("https://huggingface.co/")} · ${ModelRegistry.androidModel.license} · ${"%.0f".format(ModelRegistry.androidModel.totalBytes / 1_000_000.0)} MB",
+                    "Hugging Face: ${ModelRegistry.krakenV12.sourceUrl.removePrefix("https://huggingface.co/")} · ${ModelRegistry.krakenV12.license} · ${"%.2f".format(ModelRegistry.krakenV12.downloadGb)} GB",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.5.sp,
+                )
+                Text(
+                    "Best public CaptchaKraken model (Midnight V2 4B Q4): clicks, grids, drags, sliders, hold & animated challenges.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.5.sp,
                 )
@@ -244,6 +252,13 @@ private fun DecoderScreen(
                         Text(if (state.busy) "Decoding…" else "Decode")
                     }
                 }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Text CAPTCHA (distorted letters)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Off = puzzle/screenshot (clicks, grids, drags, sliders)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    }
+                    Switch(checked = state.textMode, onCheckedChange = onTextMode)
+                }
                 Text("Tip: you can also share any screenshot or image to Captcha Decoder.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
             }
         }
@@ -254,24 +269,42 @@ private fun DecoderScreen(
             }
         }
 
-        if (state.resultText != null) {
+        if (state.resultText != null || state.resultSummary != null) {
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1F16)), border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Recognised CAPTCHA", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text(
-                        state.resultText,
-                        fontSize = 26.sp,
+                        if (state.engine?.startsWith("captchakraken") == true) "CaptchaKraken result" else "Recognised CAPTCHA",
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 2.sp,
+                        fontSize = 13.sp,
                     )
+                    if (state.resultText != null) {
+                        Text(
+                            state.resultText,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 2.sp,
+                        )
+                    }
+                    state.resultSummary?.let {
+                        Text(it, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
                     state.confidence?.let {
                         Text("Confidence ${"%.1f".format(it * 100)}%", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    }
+                    state.actionsJson?.let { json ->
+                        Text(
+                            json,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     OutlinedButton(onClick = onCopy) {
                         Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
-                        Text("Copy answer")
+                        Text("Copy result")
                     }
                 }
             }

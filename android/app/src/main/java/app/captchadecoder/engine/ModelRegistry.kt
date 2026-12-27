@@ -20,15 +20,57 @@ data class CaptchaModelSpec(
     val files: List<ModelFileSpec>,
 ) {
     val totalBytes: Long get() = files.sumOf { it.size }
+    val downloadGb: Double get() = totalBytes / 1_000_000_000.0
 }
 
 object ModelRegistry {
-    const val ANDROID_MODEL_ID = "ppocrv6-medium-onnx"
+    const val DEFAULT_MODEL_ID = "captchakraken-midnight-v2-q4"
+    const val TEXT_MODEL_ID = "ppocrv6-medium-onnx"
 
-    val androidModel = CaptchaModelSpec(
-        id = ANDROID_MODEL_ID,
+    /**
+     * Best public CaptchaKraken pointer model on Hugging Face (Midnight V2 4B Q4):
+     * 84% end-to-end on the published 298 kind x client benchmark and 75.1% on
+     * 1,067 real boards. Runs on-device via llama.cpp pointer_states + Kotlin heads.
+     */
+    val krakenV12 = CaptchaModelSpec(
+        id = DEFAULT_MODEL_ID,
+        title = "CaptchaKraken Midnight V2 4B Q4",
+        description = "Best public CaptchaKraken pointer model (Hugging Face): clicks, grids, drags, sliders, hold and animated challenges. About 3.42 GB download, runs fully offline on-device.",
+        license = "LGPL-3.0-only",
+        sourceUrl = "https://huggingface.co/CaptchaKraken/MidnightV2-4B-q4",
+        files = listOf(
+            ModelFileSpec(
+                role = "gguf",
+                repo = "CaptchaKraken/MidnightV2-4B-GGUF",
+                path = "Pointer-4B-Q4_K_M.gguf",
+                sha256 = "a6665800284fbc8d8a7bc55cb7cb2c32b4dcb865fc7dcfeb2a6ac5c31df6c127",
+                size = 2_708_804_128L,
+                dest = "Pointer-4B-Q4_K_M.gguf",
+            ),
+            ModelFileSpec(
+                role = "mmproj",
+                repo = "CaptchaKraken/MidnightV2-4B-GGUF",
+                path = "mmproj-Pointer-4B-F16.gguf",
+                sha256 = "7414102a61f2b967389f32eb4d751c5d79a9ea448f0f5e24877adad665110008",
+                size = 672_422_944L,
+                dest = "mmproj-Pointer-4B-F16.gguf",
+            ),
+            ModelFileSpec(
+                role = "heads",
+                repo = "CaptchaKraken/MidnightV2-4B-GGUF",
+                path = "pointer_heads.safetensors",
+                sha256 = "891a8ae0751b4729e2d2f920281f028a12d740d90781f3567a369bdc300b3bbb",
+                size = 36_503_564L,
+                dest = "pointer_heads.safetensors",
+            ),
+        ),
+    )
+
+    /** Lightweight 38 MB text-CAPTCHA fallback (Apache-2.0). */
+    val ppocrV6 = CaptchaModelSpec(
+        id = TEXT_MODEL_ID,
         title = "CaptchaOCR PP-OCRv6 Medium (ONNX)",
-        description = "On-device text CAPTCHA OCR model downloaded from Hugging Face. Runs 100% offline with ONNX Runtime.",
+        description = "Small Apache-2.0 text CAPTCHA OCR model (about 38 MB), used as a fast text-only fallback.",
         license = "Apache-2.0",
         sourceUrl = "https://huggingface.co/Titlehhhh/captchaocr-ppocrv6-medium_onnx",
         files = listOf(
@@ -50,6 +92,14 @@ object ModelRegistry {
             ),
         ),
     )
+
+    val models: List<CaptchaModelSpec> = listOf(krakenV12, ppocrV6)
+
+    val androidModel: CaptchaModelSpec get() = krakenV12
+
+    fun get(modelId: String): CaptchaModelSpec =
+        models.firstOrNull { it.id == modelId }
+            ?: throw IllegalArgumentException("Unknown model: $modelId")
 
     const val INPUT_WIDTH = 320
     const val INPUT_HEIGHT = 48

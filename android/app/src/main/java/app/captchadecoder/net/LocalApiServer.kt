@@ -1,14 +1,14 @@
 package app.captchadecoder.net
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import app.captchadecoder.engine.AndroidCaptchaEngine
 import app.captchadecoder.engine.DownloadCenter
+import app.captchadecoder.engine.EngineNotReady
 import app.captchadecoder.engine.ModelDownloadService
 import app.captchadecoder.engine.ModelRegistry
 import app.captchadecoder.engine.ModelStore
-import app.captchadecoder.engine.PpOcrEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class LocalApiServer(
     private val context: Context,
     private val store: ModelStore,
-    private val engine: PpOcrEngine,
+    private val engine: AndroidCaptchaEngine,
 ) {
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
@@ -49,7 +49,6 @@ class LocalApiServer(
                     port = p
                     break
                 } catch (_: Exception) {
-                    try { } catch (_: Exception) {}
                 }
             }
             bound ?: throw IllegalStateException("No free loopback port 8790-8794")
@@ -105,10 +104,10 @@ class LocalApiServer(
                 if (!corsAllowed) return respond(s, 403, error("origin not allowed"), origin)
                 if (method == "GET") {
                     return when (path) {
-                        "/", "/api/health", "/health" -> respond(s, 200, JSONObject().put("ok", true).put("app", "Perfect Offline Captcha Decoder").put("version", "1.0.0"), origin)
+                        "/", "/api/health", "/health" -> respond(s, 200, JSONObject().put("ok", true).put("app", "Perfect Offline Captcha Decoder").put("version", "1.1.0"), origin)
                         "/api/bootstrap" -> respond(s, 200, bootstrapJson(), origin)
-                        "/api/models" -> respond(s, 200, JSONObject().put("ok", true).put("model", modelJson()), origin)
-                        "/api/models/status" -> respond(s, 200, JSONObject().put("ok", true).put("download", downloadJson()), origin)
+                        "/api/models" -> respond(s, 200, JSONObject().put("ok", true).put("model", modelJson(ModelRegistry.DEFAULT_MODEL_ID)), origin)
+                        "/api/models/status" -> respond(s, 200, JSONObject().put("ok", true).put("download", downloadJson(ModelRegistry.DEFAULT_MODEL_ID)), origin)
                         else -> respond(s, 404, error("not found"), origin)
                     }
                 }
@@ -129,8 +128,14 @@ class LocalApiServer(
                     }
                     if (path == "/api/solve") return respond(s, 200, solve(json), origin)
                     if (path == "/api/models/download") {
-                        ModelDownloadService.start(context)
-                        return respond(s, 200, JSONObject().put("ok", true).put("started", true).put("download", downloadJson()), origin)
+                        val modelId = json.optString("id", ModelRegistry.DEFAULT_MODEL_ID).ifBlank { ModelRegistry.DEFAULT_MODEL_ID }
+                        try {
+                            ModelRegistry.get(modelId)
+                        } catch (_: Exception) {
+                            return respond(s, 404, error("unknown model"), origin)
+                        }
+                        ModelDownloadService.start(context, modelId)
+                        return respond(s, 200, JSONObject().put("ok", true).put("started", true).put("download", downloadJson(modelId)), origin)
                     }
                     return respond(s, 404, error("not found"), origin)
                 }
@@ -157,63 +162,74 @@ class LocalApiServer(
             return error("invalid base64 image")
         }
         if (bytes.isEmpty() || bytes.size > MAX_IMAGE) return error("image is too large")
-        if (!store.isInstalled()) {
-            return JSONObject().put("ok", false).put("error", "Model is not downloaded yet").put("model_not_ready", true)
-        }
-        val bitmap: Bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             ?: return error("image cannot be decoded")
         if (bitmap.width < 8 || bitmap.height < 8) return error("image is too small")
+        val textMode = json.optBoolean("text_mode", false)
+        app.captchadecoder.KeepAliveService.start(context)
         val result = try {
-            engine.recognize(bitmap, store.readCharset())
+            engine.solve(bitmap, textMode)
+        } catch (e: EngineNotReady) {
+            return JSONObject().put("ok", false).put("error", e.message ?: "Model is not downloaded yet").put("model_not_ready", true)
         } catch (e: Exception) {
             return error(e.message ?: "solve failed")
         }
-        val answer = JSONObject()
-            .put("action", "type")
-            .put("text", result.text)
-            .put("checks", JSONObject().put("confidence", result.confidence))
+        val usedKraken = result.engine.startsWith("captchakraken")
+        val modelId = if (usedKraken) ModelRegistry.DEFAULT_MODEL_ID else ModelRegistry.TEXT_MODEL_ID
         return JSONObject()
             .put("ok", true)
             .put("app", "Perfect Offline Captcha Decoder")
-            .put("model", ModelRegistry.ANDROID_MODEL_ID)
-            .put("model_title", ModelRegistry.androidModel.title)
-            .put("engine", "onnx-ppocrv6")
-            .put("size", JSONArray().put(bitmap.width).put(bitmap.height))
-            .put("answer", answer)
-            .put("actions", JSONArray().put(answer))
+            .put("model", modelId)
+            .put("model_title", ModelRegistry.get(modelId).title)
+            .put("engine", result.engine)
+            .put("size", JSONArray().put(result.size[0]).put(result.size[1]))
+            .put("answer", result.answer)
+            .put("actions", result.actions)
     }
 
     private fun bootstrapJson(): JSONObject = JSONObject()
         .put("ok", true)
         .put("app", "Perfect Offline Captcha Decoder")
         .put("app_id", "captchadecoder")
-        .put("version", "1.0.0")
+        .put("version", "1.1.0")
         .put("port", port)
-        .put("model", modelJson())
+        .put("model", modelJson(ModelRegistry.DEFAULT_MODEL_ID))
 
-    private fun modelJson(): JSONObject {
-        val spec = ModelRegistry.androidModel
-        val models = JSONArray().put(
-            JSONObject()
-                .put("id", spec.id)
-                .put("title", spec.title)
-                .put("description", spec.description)
-                .put("license", spec.license)
-                .put("size_bytes", spec.totalBytes)
-                .put("download_gb", spec.totalBytes / 1_000_000_000.0)
-                .put("selected", true)
-        )
+    private fun modelJson(modelId: String): JSONObject {
+        val spec = ModelRegistry.get(modelId)
+        val models = JSONArray()
+        for (m in ModelRegistry.models) {
+            models.put(
+                JSONObject()
+                    .put("id", m.id)
+                    .put("title", m.title)
+                    .put("description", m.description)
+                    .put("license", m.license)
+                    .put("size_bytes", m.totalBytes)
+                    .put("download_gb", m.downloadGb)
+                    .put("installed", store.isInstalled(m.id))
+                    .put("selected", m.id == modelId)
+            )
+        }
         return JSONObject()
             .put("id", spec.id)
-            .put("installed", store.isInstalled())
-            .put("download", downloadJson())
+            .put("title", spec.title)
+            .put("installed", store.isInstalled(spec.id))
+            .put("download", downloadJson(modelId))
             .put("models", models)
     }
 
-    private fun downloadJson(): JSONObject {
-        val st = DownloadCenter.state.value
+    private fun downloadJson(modelId: String): JSONObject {
+        val st = if (DownloadCenter.state.value.modelId == modelId) {
+            DownloadCenter.state.value
+        } else if (store.isInstalled(modelId)) {
+            val total = ModelRegistry.get(modelId).totalBytes
+            app.captchadecoder.engine.DownloadProgress("ready", total, total, "", "", modelId)
+        } else {
+            app.captchadecoder.engine.DownloadProgress("idle", 0, ModelRegistry.get(modelId).totalBytes, "", "", modelId)
+        }
         return JSONObject()
-            .put("model_id", ModelRegistry.ANDROID_MODEL_ID)
+            .put("model_id", modelId)
             .put("status", st.status)
             .put("downloaded", st.downloaded)
             .put("total", st.total)

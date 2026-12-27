@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Perfect Offline Captcha Decoder",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Automatically detects CAPTCHAs and solves them locally with your 100% offline Captcha Decoder app (CaptchaKraken).",
   "homepage_url": "https://github.com/wilderko/perfect-offline-captcha-decoder",
   "icons": {

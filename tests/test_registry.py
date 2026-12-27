@@ -38,16 +38,25 @@ class RegistryTest(unittest.TestCase):
             self.assertEqual(len(processor_files(spec.id)), 6)
             self.assertIn("tokenizer.json", [f.dest for f in processor_files(spec.id)])
 
-    def test_android_model_matches_android_registry(self):
-        spec = MODELS["ppocrv6-medium-onnx"]
-        self.assertTrue(spec.android)
-        self.assertEqual(spec.license_weights, "Apache-2.0")
-        self.assertEqual(len(spec.files), 2)
+    def test_android_models_match_android_registry(self):
         kt = (ROOT / "android/app/src/main/java/app/captchadecoder/engine/ModelRegistry.kt").read_text()
-        for f in spec.files:
-            self.assertIn(f.sha256, kt)
-            self.assertIn(str(f.size).replace("_", ""), kt.replace("_", ""))
-        self.assertIn("ppocrv6-medium-onnx", kt)
+        for model_id in ("captchakraken-midnight-v2-q4-android", "ppocrv6-medium-onnx"):
+            spec = MODELS[model_id]
+            self.assertTrue(spec.android)
+            kt_id = model_id[:-len("-android")] if model_id.endswith("-android") else model_id
+            self.assertIn(kt_id, kt)
+            for f in spec.files:
+                self.assertIn(f.sha256, kt)
+                self.assertIn(str(f.size).replace("_", ""), kt.replace("_", ""))
+        self.assertEqual(MODELS["ppocrv6-medium-onnx"].license_weights, "Apache-2.0")
+        self.assertEqual(MODELS["captchakraken-midnight-v2-q4-android"].license_weights, "LGPL-3.0-only")
+        self.assertIn("DEFAULT_MODEL_ID = \"captchakraken-midnight-v2-q4\"", kt)
+        self.assertEqual(len(MODELS["captchakraken-midnight-v2-q4-android"].files), 3)
+        prompt = (ROOT / "android/app/src/main/assets/pointer_prompt.txt").read_text()
+        self.assertIn("<__media__>", prompt)
+        self.assertEqual(prompt.count("<|quad_end|>"), 49)
+        self.assertIn("<|im_start|>user\n", prompt)
+        self.assertTrue((ROOT / "android/app/src/main/jniLibs/arm64-v8a/libpointer_states.so").is_file())
 
     def test_pointer_states_linux_hash_is_pinned(self):
         self.assertRegex(POINTER_STATES_LINUX_SHA256, r"^[0-9a-f]{64}$")

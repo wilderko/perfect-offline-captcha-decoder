@@ -147,6 +147,34 @@ _MODELS: Dict[str, ModelSpec] = {
             ),
         ),
     ),
+    "captchakraken-midnight-v2-q4-android": ModelSpec(
+        id="captchakraken-midnight-v2-q4-android",
+        title="CaptchaKraken Midnight V2 4B Q4",
+        description=(
+            "Best public CaptchaKraken pointer model on Hugging Face (84% end-to-end, "
+            "75.1% on 1,067 real boards). Runs on-device on Android through llama.cpp "
+            "pointer_states + Kotlin pointer heads; clicks, grids, drags, sliders, hold."
+        ),
+        family="captchakraken",
+        license_code="LGPL-3.0-only",
+        license_weights="LGPL-3.0-only",
+        license_url="https://huggingface.co/CaptchaKraken/MidnightV2-4B-q4",
+        source_url="https://huggingface.co/CaptchaKraken/MidnightV2-4B-GGUF",
+        quant="Q4_K_M",
+        pc_min_ram_gb=6,
+        android=True,
+        files=(
+            _hf("gguf", "CaptchaKraken/MidnightV2-4B-GGUF", "Pointer-4B-Q4_K_M.gguf",
+                "a6665800284fbc8d8a7bc55cb7cb2c32b4dcb865fc7dcfeb2a6ac5c31df6c127",
+                2708804128, "Pointer-4B-Q4_K_M.gguf"),
+            _hf("mmproj", "CaptchaKraken/MidnightV2-4B-GGUF", "mmproj-Pointer-4B-F16.gguf",
+                "7414102a61f2b967389f32eb4d751c5d79a9ea448f0f5e24877adad665110008",
+                672422944, "mmproj-Pointer-4B-F16.gguf"),
+            _hf("heads", "CaptchaKraken/MidnightV2-4B-GGUF", "pointer_heads.safetensors",
+                "891a8ae0751b4729e2d2f920281f028a12d740d90781f3567a369bdc300b3bbb",
+                36503564, "pointer_heads.safetensors"),
+        ),
+    ),
     "ppocrv6-medium-onnx": ModelSpec(
         id="ppocrv6-medium-onnx",
         title="CaptchaOCR PP-OCRv6 Medium (ONNX)",

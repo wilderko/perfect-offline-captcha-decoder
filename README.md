@@ -10,7 +10,7 @@ Na prvom spustení si aplikácia stiahne model z Hugging Face, overí SHA-256 a 
 |---|---|---|---|---|
 | Linux / Windows / macOS | **CaptchaKraken Midnight V2 4B Q4** (`CaptchaKraken/MidnightV2-4B-q4` + GGUF) | LGPL-3.0-only | ~3.4 GB (stiahne sa po inštalácii) | Najlepší verejne dostupný CaptchaKraken pointer model na Hugging Face (84 % end-to-end na 298 kind×client testoch, 75 % na 1 067 reálnych boardoch). Zvládne klik, grid, drag, slider, text aj animované výzvy. |
 | Linux / Windows / macOS (ľahší variant) | **CaptchaKraken Twilight V2 2B Q4** | LGPL-3.0-only | ~2.0 GB | Menší model pre slabšie stroje alebo pomalé pripojenie. |
-| Android | **CaptchaOCR PP-OCRv6 Medium ONNX** (`Titlehhhh/captchaocr-ppocrv6-medium_onnx`) | Apache-2.0 | ~38 MB | Najlepší ONNX text-CAPTCHA model na HF, ktorý beží priamo na telefóne cez ONNX Runtime bez servera. |
+| Android | **CaptchaKraken Midnight V2 4B Q4** (`CaptchaKraken/MidnightV2-4B-GGUF`) + **PP-OCRv6 Medium ONNX** pre text | LGPL-3.0-only / Apache-2.0 | ~3.42 GB + 38 MB | Rovnaký najlepší verejný CaptchaKraken model ako na desktope, na telefóne cez arm64 llama.cpp `pointer_states` + Kotlin pointer heads; textové CAPTCHA rieši rýchly ONNX OCR model. |
 
 Všetky súbory majú v `captchadecoder/model_registry.py` (a v Android `ModelRegistry.kt`) pinnutú URL, SHA-256, veľkosť a licenciu. Nič sa neprijíma bez zhody hashu. Modely sa **nedodávajú v balíku** — sťahujú sa až po inštalácii / prvom spustení.
 
@@ -38,16 +38,16 @@ Alebo zo zdrojov: `./macos/install-macos.sh` (vytvorí venv, `.app` bundle, ad-h
 
 ### Android
 Stiahnite signed APK z GitHub Releases:
-- `perfect-offline-captcha-decoder-v1.0.0-arm64-v8a.apk` (odporúčané, ~46 MB, moderné telefóny)
-- `perfect-offline-captcha-decoder-v1.0.0-universal.apk` (všetky ABI)
+- `perfect-offline-captcha-decoder-v1.1.0-arm64-v8a.apk` (odporúčané, ~46 MB, moderné telefóny)
+- `perfect-offline-captcha-decoder-v1.1.0-universal.apk` (všetky ABI)
 
-Po inštalácii aplikácia sama spustí foreground service, stiahne `model_fp16.onnx` + `character_list.txt` z Hugging Face, overí SHA-256 a po dokončení funguje bez internetu. Podporuje výber obrázka, zdieľanie obrázka cez Android Share Sheet, kopírovanie výsledku a lokálne HTTP API `http://127.0.0.1:8790–8794` pre rozšírenia prehliadača. APK je podpísané RSA-4096 kľúčom (APK Signature Scheme v2); certifikát SHA-256:
+Po inštalácii aplikácia sama spustí foreground service a stiahne **CaptchaKraken Midnight V2 4B Q4** (`Pointer-4B-Q4_K_M.gguf`, `mmproj-Pointer-4B-F16.gguf`, `pointer_heads.safetensors`, ~3.42 GB) a následne 38 MB textový model PP-OCRv6 Medium z Hugging Face, všetko s overením SHA-256. Model beží lokálne cez arm64 `pointer_states` (llama.cpp b12819) a pointer heads v Kotline; textové CAPTCHA rieši ONNX Runtime. Podporuje výber obrázka, zdieľanie obrázka cez Android Share Sheet, kopírovanie výsledku a lokálne HTTP API `http://127.0.0.1:8790–8794` pre rozšírenia prehliadača. APK (arm64-v8a, 27 MB) je podpísané RSA-4096 kľúčom (APK Signature Scheme v2); certifikát SHA-256:
 `b8387b80b554a6563de2742e3d6ff5f89500f5b63eab92a014daa009f0b4b7f3`.
 
 ### Firefox a Chrome/Brave/Edge rozšírenie
 Balíky sú v Releases:
-- `perfect-offline-captcha-decoder-firefox-extension-v1.0.0.xpi` → Firefox / LibreWolf / Firefox Android (AMO)
-- `perfect-offline-captcha-decoder-chrome-extension-v1.0.0.zip` → Chrome / Brave / Edge / Vivaldi (Chrome Web Store alebo Developer mode → Load unpacked)
+- `perfect-offline-captcha-decoder-firefox-extension-v1.1.0.xpi` → Firefox / LibreWolf / Firefox Android (AMO)
+- `perfect-offline-captcha-decoder-chrome-extension-v1.1.0.zip` → Chrome / Brave / Edge / Vivaldi (Chrome Web Store alebo Developer mode → Load unpacked)
 
 Rozšírenie samo deteguje CAPTCHA obrázky a CAPTCHA iframe (reCAPTCHA, hCaptcha, Turnstile a i.), odfotí iba výrez výzvy, pošle ho na lokálnu aplikáciu cez `127.0.0.1` a vyplní text alebo vykoná klik/drag/slide/hold akcie v rámci frame. Žiadny cloud endpoint v kóde neexistuje. V popupe je prepínač automatického riešenia, stav modelu, tlačidlo na stiahnutie modelu a manuálne „Solve this page".
 
@@ -83,5 +83,5 @@ Desktop binárky a balíky: `python scripts/build_desktop_packages.py` (Linux ta
 
 - CaptchaKraken je špičkový lokálny model, ale nie je 100 % univerzálny: neznáma otázka, nepokrytý variant alebo neistá odpoveď končí manuálne; model nikdy nevyrába CAPTCHA token — token vydáva skutočný widget po interakcii.
 - Desktop `pointer_states` pre Linux x86_64 je oficiálny binárny release; pre Windows/macOS sa buildí z `native/pointer_states` (CPU-only) v CI alebo lokálne (CMake + C++17).
-- Android používa na textové CAPTCHA model PP-OCRv6 Medium ONNX; CaptchaKraken pointer runtime (Qwen3.5 + pointer heads cez llama.cpp) je zatiaľ desktopový engine.
+- Android teraz používa rovnaký najlepší model Midnight V2 4B Q4 ako desktop (llama.cpp pointer_states + Kotlin pointer heads); textové CAPTCHA (action "type") spracúva rýchly PP-OCRv6 ONNX model, keďže LM head matica by na telefóne zbytočne zabrala ~2,5 GB RAM. Na zariadeniach s menším množstvom voľnej RAM odporúčame zavrieť aplikácie na pozadí (model potrebuje ~4 GB).
 - CaptchaKraken kód a váhy sú LGPL-3.0-only; aplikácia ich distribuuje ako samostatné závislosti/sťahované dáta, nie ako súčasť vlastného zdrojového kódu. Používajte iba na stránkach, kde je automatizácia povolená.

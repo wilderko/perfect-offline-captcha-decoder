@@ -10,8 +10,9 @@ description: |
   On first launch the desktop application automatically downloads the pinned
   CaptchaKraken model from Hugging Face (~3.8 GB) with SHA-256 verification and
   resumable downloads. After that it works 100% offline. The Android application
-  downloads the Apache-2.0 CaptchaOCR PP-OCRv6 Medium ONNX model (~38 MB) and
-  performs on-device text CAPTCHA recognition via ONNX Runtime.
+  downloads the best public CaptchaKraken Midnight V2 4B Q4 model (~3.42 GB) and
+  runs it fully on-device via llama.cpp pointer_states + Kotlin pointer heads,
+  plus the Apache-2.0 CaptchaOCR PP-OCRv6 ONNX model (~38 MB) for text CAPTCHAs.
 
   Browser extensions for Chrome, Brave, Edge, Firefox and LibreWolf automatically
   detect CAPTCHAs on pages and talk only to the local loopback API

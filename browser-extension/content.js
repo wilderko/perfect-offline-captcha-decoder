@@ -398,7 +398,7 @@
     showStatus("Captcha Decoder: solving locally…", false);
     try {
       const image = await captureElement(el);
-      const res = await sendMessage({ type: "CDC_SOLVE", image, textMode: false });
+      const res = await sendMessage({ type: "CDC_SOLVE", image, textMode: kind === "image" });
       if (!res || !res.ok) {
         const msg = (res && res.error) || "Solve failed";
         if (res && res.modelNotReady) {

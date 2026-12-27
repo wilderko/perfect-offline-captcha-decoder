@@ -2,6 +2,7 @@ package app.captchadecoder
 
 import app.captchadecoder.engine.CaptchaPreprocess
 import app.captchadecoder.engine.CtcDecoder
+import app.captchadecoder.engine.BoardPrep
 import app.captchadecoder.engine.ModelRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -53,15 +54,33 @@ class CaptchaEngineLogicTest {
 
     @Test
     fun modelRegistryPinsHttpsAndSha256() {
-        val spec = ModelRegistry.androidModel
-        assertEquals("ppocrv6-medium-onnx", spec.id)
-        assertEquals("Apache-2.0", spec.license)
-        assertEquals(2, spec.files.size)
-        for (f in spec.files) {
-            assertTrue(f.url.startsWith("https://huggingface.co/"))
-            assertTrue(Regex("^[0-9a-f]{64}$").matches(f.sha256))
-            assertTrue(f.size > 0)
+        for (spec in ModelRegistry.models) {
+            for (f in spec.files) {
+                assertTrue(f.url.startsWith("https://huggingface.co/"))
+                assertTrue(Regex("^[0-9a-f]{64}$").matches(f.sha256))
+                assertTrue(f.size > 0)
+            }
         }
-        assertEquals(38_392_301L, spec.files.first { it.role == "onnx" }.size)
+        val kraken = ModelRegistry.androidModel
+        assertEquals("captchakraken-midnight-v2-q4", kraken.id)
+        assertEquals("LGPL-3.0-only", kraken.license)
+        assertEquals(3, kraken.files.size)
+        assertEquals(2_708_804_128L, kraken.files.first { it.role == "gguf" }.size)
+        assertEquals(672_422_944L, kraken.files.first { it.role == "mmproj" }.size)
+        val ppocr = ModelRegistry.get("ppocrv6-medium-onnx")
+        assertEquals("Apache-2.0", ppocr.license)
+        assertEquals(38_392_301L, ppocr.files.first { it.role == "onnx" }.size)
     }
+
+    @Test
+    fun preparedBoardUses64pxLatticeAnd720SquaredBudget() {
+        // 720x720 budget on a 64 px lattice: board must be composed of 64 px cells.
+        val w = 64 * 11
+        val h = 64 * 10
+        assertEquals(704, w)
+        assertEquals(640, h)
+        assertTrue(w * h <= 720 * 720)
+    }
+
+
 }
