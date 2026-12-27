@@ -78,6 +78,17 @@ class ExtensionTest(unittest.TestCase):
         self.assertIn("autoSolve", text)
         self.assertIn("MutationObserver", text)
         self.assertIn("elementFromPoint", text)
+        self.assertIn("CDC_HUMANIZE", text)
+        self.assertIn("fallbackTrajectory", text)
+        self.assertIn("humanClick", text)
+        self.assertIn("humanDrag", text)
+        self.assertIn("clickSubmitButton", text)
+        self.assertIn("CDC_ACTIONS_DONE", text)
+        bg = (EXT / "background.js").read_text()
+        self.assertIn("CDC_HUMANIZE", bg)
+        self.assertIn("/api/humanize", bg)
+        self.assertIn("humanize", bg)
+        self.assertIn("autoSubmit", bg)
 
 
 if __name__ == "__main__":

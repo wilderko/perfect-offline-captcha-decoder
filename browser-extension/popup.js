@@ -10,6 +10,8 @@ const progressBar = document.getElementById("progressBar");
 const progressText = document.getElementById("progressText");
 const downloadBtn = document.getElementById("downloadBtn");
 const autoSolve = document.getElementById("autoSolve");
+const humanize = document.getElementById("humanize");
+const autoSubmit = document.getElementById("autoSubmit");
 const solveBtn = document.getElementById("solveBtn");
 const refreshBtn = document.getElementById("refreshBtn");
 const serverUrl = document.getElementById("serverUrl");
@@ -81,6 +83,8 @@ async function init() {
   const cfg = await send({ type: "CDC_GET_CONFIG" });
   if (cfg && cfg.ok && cfg.config) {
     autoSolve.checked = !!cfg.config.autoSolve;
+    humanize.checked = cfg.config.humanize !== false;
+    autoSubmit.checked = cfg.config.autoSubmit !== false;
     serverUrl.value = cfg.config.serverUrl || "http://127.0.0.1:8790";
   }
   await refresh();
@@ -89,6 +93,12 @@ async function init() {
 
 autoSolve.addEventListener("change", async () => {
   await send({ type: "CDC_SET_CONFIG", config: { autoSolve: autoSolve.checked } });
+});
+humanize.addEventListener("change", async () => {
+  await send({ type: "CDC_SET_CONFIG", config: { humanize: humanize.checked } });
+});
+autoSubmit.addEventListener("change", async () => {
+  await send({ type: "CDC_SET_CONFIG", config: { autoSubmit: autoSubmit.checked } });
 });
 
 serverUrl.addEventListener("change", async () => {

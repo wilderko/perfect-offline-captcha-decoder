@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import math
 import re
 import socket
 import threading
@@ -62,6 +63,62 @@ def decode_image_payload(payload: Dict[str, Any]) -> bytes:
     if len(data) > MAX_IMAGE_BYTES:
         raise ValueError("image is too large")
     return data
+
+
+_humanize_lock = threading.Lock()
+_humanize_motions: Dict[str, Any] = {}
+
+
+def humanize_trajectory(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Human mouse path between two viewport points.
+
+    Uses CaptchaKraken's myuri motion model (recorded human movement profiles and
+    timing) so the browser extension plays the same trained trajectories the
+    desktop solver uses. Falls back to an error the extension handles locally if
+    the optional humanization stack is unavailable.
+    """
+    def point(name: str):
+        value = payload.get(name)
+        if not isinstance(value, (list, tuple)) or len(value) != 2:
+            raise ValueError(f"{name} must be [x, y]")
+        try:
+            x, y = float(value[0]), float(value[1])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{name} must contain numbers") from exc
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise ValueError(f"{name} must be finite")
+        if abs(x) > 20000 or abs(y) > 20000:
+            raise ValueError(f"{name} is out of range")
+        return x, y
+
+    start = point("from")
+    end = point("to")
+    if math.hypot(end[0] - start[0], end[1] - start[1]) > 6000:
+        raise ValueError("move is too long")
+    speed = str(payload.get("speed") or "human").lower()
+    if speed not in ("human", "fast"):
+        speed = "human"
+    try:
+        from captchakraken import humanize as H
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError("humanizer unavailable") from exc
+    with _humanize_lock:
+        motion = _humanize_motions.get(speed)
+        if motion is None:
+            try:
+                motion = H.Motion(speed=H.Speed(speed))
+            except Exception:
+                motion = H.Motion()
+            _humanize_motions[speed] = motion
+        points, timings = H.trajectory(start, end, motion)
+    out = []
+    for (x, y), t in zip(points, timings):
+        if len(out) >= 4000:
+            break
+        out.append([round(float(x), 2), round(float(y), 2), round(float(t), 1)])
+    if not out:
+        out = [[end[0], end[1], 0.0]]
+    return {"ok": True, "engine": "captchakraken-myuri", "points": out}
 
 
 class DecoderService:
@@ -253,6 +310,14 @@ class ApiServer:
                         return self._send(503, {"ok": False, "error": str(exc), "model_not_ready": True})
                     except Exception as exc:  # noqa: BLE001
                         return self._send(500, {"ok": False, "error": f"solve failed: {exc}"})
+                    return self._send(200, result)
+                if path == "/api/humanize":
+                    try:
+                        result = humanize_trajectory(payload)
+                    except ValueError as exc:
+                        return self._send(400, {"ok": False, "error": str(exc)})
+                    except RuntimeError as exc:
+                        return self._send(503, {"ok": False, "error": str(exc)})
                     return self._send(200, result)
                 if path == "/api/models/download":
                     model_id = payload.get("id")

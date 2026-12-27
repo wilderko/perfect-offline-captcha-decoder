@@ -10,6 +10,8 @@ const APP_ID = "captchadecoder";
 const DEFAULT_CFG = {
   serverUrl: "http://127.0.0.1:8790",
   autoSolve: true,
+  humanize: true,
+  autoSubmit: true,
 };
 const FALLBACK_PORTS = [8790, 8791, 8792, 8793, 8794];
 const HAS_BROWSER = typeof browser !== "undefined" && !!browser.runtime;
@@ -42,6 +44,8 @@ function getConfig() {
 async function setConfig(patch) {
   const clean = {};
   if (patch && typeof patch.autoSolve === "boolean") clean.autoSolve = patch.autoSolve;
+  if (patch && typeof patch.humanize === "boolean") clean.humanize = patch.humanize;
+  if (patch && typeof patch.autoSubmit === "boolean") clean.autoSubmit = patch.autoSubmit;
   if (patch && typeof patch.serverUrl === "string" && normalizeLoopbackOrigin(patch.serverUrl)) {
     clean.serverUrl = normalizeLoopbackOrigin(patch.serverUrl);
   }
@@ -227,6 +231,25 @@ async function handleMessage(msg, sender) {
       return { ok: true, base: resolved.base, ...result };
     } catch (err) {
       return { ok: false, error: (err && err.message) || "Could not start model download." };
+    }
+  }
+  if (msg.type === "CDC_HUMANIZE") {
+    try {
+      const from = Array.isArray(msg.from) ? msg.from : null;
+      const to = Array.isArray(msg.to) ? msg.to : null;
+      if (!from || !to || from.length !== 2 || to.length !== 2) return { ok: false, error: "bad points" };
+      if (!cfg.humanize) return { ok: false, error: "humanize disabled" };
+      const base = lastDiscoveredBase && Date.now() - lastDiscoveredAt < 60000
+        ? lastDiscoveredBase
+        : (normalizeLoopbackOrigin(cfg.serverUrl) || DEFAULT_CFG.serverUrl);
+      const result = await apiJson(base, "/api/humanize", "POST", {
+        from: [Number(from[0]), Number(from[1])],
+        to: [Number(to[0]), Number(to[1])],
+        speed: msg.speed || "human",
+      }, 1800);
+      return { ok: true, points: result.points || [], engine: result.engine || "" };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || "humanizer unavailable" };
     }
   }
   if (msg.type === "CDC_CAPTURE_VISIBLE") {

@@ -104,7 +104,7 @@ class LocalApiServer(
                 if (!corsAllowed) return respond(s, 403, error("origin not allowed"), origin)
                 if (method == "GET") {
                     return when (path) {
-                        "/", "/api/health", "/health" -> respond(s, 200, JSONObject().put("ok", true).put("app", "Perfect Offline Captcha Decoder").put("version", "1.1.0"), origin)
+                        "/", "/api/health", "/health" -> respond(s, 200, JSONObject().put("ok", true).put("app", "Perfect Offline Captcha Decoder").put("version", "1.2.0"), origin)
                         "/api/bootstrap" -> respond(s, 200, bootstrapJson(), origin)
                         "/api/models" -> respond(s, 200, JSONObject().put("ok", true).put("model", modelJson(ModelRegistry.DEFAULT_MODEL_ID)), origin)
                         "/api/models/status" -> respond(s, 200, JSONObject().put("ok", true).put("download", downloadJson(ModelRegistry.DEFAULT_MODEL_ID)), origin)
@@ -191,7 +191,7 @@ class LocalApiServer(
         .put("ok", true)
         .put("app", "Perfect Offline Captcha Decoder")
         .put("app_id", "captchadecoder")
-        .put("version", "1.1.0")
+        .put("version", "1.2.0")
         .put("port", port)
         .put("model", modelJson(ModelRegistry.DEFAULT_MODEL_ID))
 

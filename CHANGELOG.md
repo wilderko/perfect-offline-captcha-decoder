@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.2.0 (2026-12-27)
+
+### Added
+- **Human-like mouse movement in the Firefox and Chrome/Brave/Edge extensions.**
+  Every click, multi-click, drag, slider and press-and-hold gesture now travels
+  along CaptchaKraken's trained myuri human trajectories (served by the new
+  local `POST /api/humanize` endpoint) with 125 Hz pointer reports, hover
+  pauses, micro-jitter, Fitts-law timing, nearest-first target ordering and
+  human-paced typing. When the local humanizer is unavailable (e.g. Android
+  fallback), the extension uses a curved Bézier/tremor fallback.
+- **Click-through CAPTCHA solving:** the extension now submits each round
+  (Verify/Next/Skip/Continue/Submit buttons, localized SK/CZ/EN labels), waits
+  for the widget response, detects a new board and keeps solving up to 4 rounds
+  with alternative model answers (`avoid`) until the widget closes. Popup
+  toggles for human-like mouse and auto-click rounds/Verify.
+- Android app version 1.2.0 (same verified Midnight V2 4B Q4 pointer engine).
+
 ## v1.1.0 (2026-12-27)
 
 ### Changed

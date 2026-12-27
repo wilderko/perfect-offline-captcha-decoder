@@ -37,7 +37,7 @@ class ServerTest(unittest.TestCase):
         status, headers, data = self.request("/api/bootstrap")
         self.assertEqual(status, 200)
         self.assertEqual(data["app_id"], "captchadecoder")
-        self.assertEqual(data["version"], "1.1.0")
+        self.assertEqual(data["version"], "1.2.0")
         self.assertGreater(data["port"], 0)
 
     def test_solve_returns_actions_with_fake_engine(self):
@@ -104,6 +104,29 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(is_allowed_origin("http://127.0.0.1:8790"))
         self.assertFalse(is_allowed_origin("https://example.com"))
         self.assertFalse(is_allowed_origin("http://127.0.0.1.evil.com"))
+
+    def test_humanize_endpoint_returns_trained_trajectory(self):
+        status, _, data = self.request("/api/humanize", "POST", {"from": [100, 120], "to": [420, 260]})
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["engine"], "captchakraken-myuri")
+        pts = data["points"]
+        self.assertGreaterEqual(len(pts), 2)
+        self.assertLess(abs(pts[0][0] - 100), 2.0)
+        self.assertLess(abs(pts[0][1] - 120), 2.0)
+        self.assertLess(abs(pts[-1][0] - 420), 2.0)
+        self.assertLess(abs(pts[-1][1] - 260), 2.0)
+        timings = [p[2] for p in pts]
+        self.assertEqual(timings, sorted(timings))
+        # dense enough for realistic 125 Hz pointer reporting
+        if len(pts) > 2:
+            gaps = [timings[i] - timings[i - 1] for i in range(1, len(timings))]
+            self.assertLessEqual(max(gaps), 8.1)
+
+    def test_humanize_rejects_invalid_points(self):
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self.request("/api/humanize", "POST", {"from": [1], "to": [2, 3]})
+        self.assertEqual(ctx.exception.code, 400)
 
     def test_decode_image_payload_accepts_data_url(self):
         raw = decode_image_payload({"image": "data:image/png;base64," + TINY_PNG})

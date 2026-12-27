@@ -38,16 +38,16 @@ Alebo zo zdrojov: `./macos/install-macos.sh` (vytvorí venv, `.app` bundle, ad-h
 
 ### Android
 Stiahnite signed APK z GitHub Releases:
-- `perfect-offline-captcha-decoder-v1.1.0-arm64-v8a.apk` (odporúčané, ~46 MB, moderné telefóny)
-- `perfect-offline-captcha-decoder-v1.1.0-universal.apk` (všetky ABI)
+- `perfect-offline-captcha-decoder-v1.2.0-arm64-v8a.apk` (odporúčané, ~46 MB, moderné telefóny)
+- `perfect-offline-captcha-decoder-v1.2.0-universal.apk` (všetky ABI)
 
 Po inštalácii aplikácia sama spustí foreground service a stiahne **CaptchaKraken Midnight V2 4B Q4** (`Pointer-4B-Q4_K_M.gguf`, `mmproj-Pointer-4B-F16.gguf`, `pointer_heads.safetensors`, ~3.42 GB) a následne 38 MB textový model PP-OCRv6 Medium z Hugging Face, všetko s overením SHA-256. Model beží lokálne cez arm64 `pointer_states` (llama.cpp b12819) a pointer heads v Kotline; textové CAPTCHA rieši ONNX Runtime. Podporuje výber obrázka, zdieľanie obrázka cez Android Share Sheet, kopírovanie výsledku a lokálne HTTP API `http://127.0.0.1:8790–8794` pre rozšírenia prehliadača. APK (arm64-v8a, 27 MB) je podpísané RSA-4096 kľúčom (APK Signature Scheme v2); certifikát SHA-256:
 `b8387b80b554a6563de2742e3d6ff5f89500f5b63eab92a014daa009f0b4b7f3`.
 
 ### Firefox a Chrome/Brave/Edge rozšírenie
 Balíky sú v Releases:
-- `perfect-offline-captcha-decoder-firefox-extension-v1.1.0.xpi` → Firefox / LibreWolf / Firefox Android (AMO)
-- `perfect-offline-captcha-decoder-chrome-extension-v1.1.0.zip` → Chrome / Brave / Edge / Vivaldi (Chrome Web Store alebo Developer mode → Load unpacked)
+- `perfect-offline-captcha-decoder-firefox-extension-v1.2.0.xpi` → Firefox / LibreWolf / Firefox Android (AMO)
+- `perfect-offline-captcha-decoder-chrome-extension-v1.2.0.zip` → Chrome / Brave / Edge / Vivaldi (Chrome Web Store alebo Developer mode → Load unpacked)
 
 Rozšírenie samo deteguje CAPTCHA obrázky a CAPTCHA iframe (reCAPTCHA, hCaptcha, Turnstile a i.), odfotí iba výrez výzvy, pošle ho na lokálnu aplikáciu cez `127.0.0.1` a vyplní text alebo vykoná klik/drag/slide/hold akcie v rámci frame. Žiadny cloud endpoint v kóde neexistuje. V popupe je prepínač automatického riešenia, stav modelu, tlačidlo na stiahnutie modelu a manuálne „Solve this page".
 
