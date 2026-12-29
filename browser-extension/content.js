@@ -127,9 +127,13 @@
 
   function candidates() {
     const out = [];
+    const grids = findGridElements();
+    for (const g of grids) out.push({ el: g, kind: "grid" });
     const frames = Array.from(document.querySelectorAll("iframe")).filter(isCaptchaFrame);
     for (const f of frames) out.push({ el: f, kind: "frame" });
+    const inGrid = (el) => grids.some((g) => g === el || g.contains(el));
     const imgs = Array.from(document.querySelectorAll("img, canvas")).filter((el) => {
+      if (inGrid(el)) return false;
       if (el.tagName === "IMG") return isCaptchaImage(el);
       if (!isVisible(el) || insideOverlay(el)) return false;
       const hay = [el.id, el.className, el.getAttribute("aria-label"), el.closest("form")?.id, el.closest("form")?.className]
@@ -138,7 +142,8 @@
     });
     for (const el of imgs) out.push({ el, kind: "image" });
     const r = (x) => x.getBoundingClientRect();
-    out.sort((a, b) => (r(b.el).width * r(b.el).height) - (r(a.el).width * r(a.el).height));
+    const rank = (c) => c.kind === "grid" ? 0 : (c.kind === "frame" ? 1 : 2);
+    out.sort((a, b) => rank(a) - rank(b) || (r(b.el).width * r(b.el).height) - (r(a.el).width * r(a.el).height));
     return out;
   }
 
@@ -189,6 +194,12 @@
 
   async function captureElement(el) {
     if (!isVisible(el)) throw new Error("CAPTCHA element is not visible");
+    if (el.tagName === "IMG") {
+      for (let k = 0; k < 20; k++) {
+        if (el.complete && el.naturalWidth > 0) break;
+        await sleep(120);
+      }
+    }
     const r0 = el.getBoundingClientRect();
     const fullyVisible = r0.top >= 0 && r0.left >= 0 && r0.bottom <= window.innerHeight && r0.right <= window.innerWidth;
     if (!fullyVisible) {
@@ -459,11 +470,12 @@
     try { el.style.outline = ""; } catch (_) {}
   }
 
-  function toPx(point) {
+  function toPx(point, bounds) {
     if (!Array.isArray(point) || point.length < 2) return null;
     const x = Number(point[0]), y = Number(point[1]);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-    return [x / 1000 * window.innerWidth, y / 1000 * window.innerHeight];
+    const b = bounds || { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+    return [b.left + x / 1000 * b.width, b.top + y / 1000 * b.height];
   }
 
   function findSliderHandle() {
@@ -482,7 +494,7 @@
     return null;
   }
 
-  async function applyAction(action) {
+  async function applyAction(action, bounds) {
     if (!action || typeof action !== "object") return;
     const kind = String(action.action || "").toLowerCase();
     if (kind === "type") {
@@ -490,8 +502,16 @@
       return;
     }
     if (kind === "click" && Array.isArray(action.points)) {
+      const pts = [];
       for (const p of action.points) {
-        const xy = toPx(p);
+        if (!Array.isArray(p) || p.length < 2) continue;
+        const x = Number(p[0]), y = Number(p[1]);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        if (pts.some((q) => Math.abs(q[0] - x) <= 25 && Math.abs(q[1] - y) <= 25)) continue;
+        pts.push([x, y]);
+      }
+      for (const p of pts) {
+        const xy = toPx(p, bounds);
         if (!xy) continue;
         await humanClick(xy[0], xy[1]);
         await sleep(uniform(140, 300));
@@ -500,7 +520,7 @@
     }
     if (kind === "refresh") {
       if (Array.isArray(action.points) && action.points.length) {
-        const xy = toPx(action.points[0]);
+        const xy = toPx(action.points[0], bounds);
         if (xy) await humanClick(xy[0], xy[1]);
       }
       return;
@@ -508,8 +528,8 @@
     if (kind === "drag" && Array.isArray(action.drags)) {
       for (const d of action.drags) {
         if (!d) continue;
-        let a = toPx(d.from);
-        const b = toPx(d.to);
+        let a = toPx(d.from, bounds);
+        const b = toPx(d.to, bounds);
         if (!a) a = findSliderHandle();
         if (a && b) {
           await humanDrag(a[0], a[1], b[0], b[1]);
@@ -521,36 +541,45 @@
       return;
     }
     if (kind === "slide") {
-      let a = toPx(action.handle) || toPx(action.from);
-      const b = toPx(action.to);
+      let a = toPx(action.handle, bounds) || toPx(action.from, bounds);
+      const b = toPx(action.to, bounds);
       if (!a) a = findSliderHandle();
       if (a && b) await humanDrag(a[0], a[1], b[0], b[1]);
       return;
     }
     if (kind === "hold") {
-      const a = toPx(action.press) || toPx(action.from);
+      const a = toPx(action.press, bounds) || toPx(action.from, bounds);
       if (a) await humanHold(a[0], a[1], 1300);
     }
   }
 
-  async function applyActions(actions) {
+  async function applyActions(actions, bounds) {
     const list = Array.isArray(actions) ? actions : (actions ? [actions] : []);
     for (const action of list) {
-      await applyAction(action);
+      await applyAction(action, bounds);
       await sleep(uniform(140, 260));
     }
   }
 
   function visibleSubmitButton(root) {
     const scope = root || document;
-    const els = Array.from(scope.querySelectorAll("button, input[type=submit], input[type=button], [role=button], a"));
+    const els = Array.from(scope.querySelectorAll(
+      "button, input[type=submit], input[type=button], [role=button], a, [class*='btn' i], [class*='button' i], [id*='verify' i], [id*='submit' i], [id*='next' i]"
+    ));
     for (const el of els) {
-      if (!isVisible(el) || insideOverlay(el)) continue;
+      if (!isVisible(el) || insideOverlay(el) || el.disabled) continue;
       const r = el.getBoundingClientRect();
-      if (r.width < 12 || r.height < 8 || r.width > 420 || r.height > 140) continue;
-      const label = [el.textContent, el.value, el.getAttribute("aria-label"), el.title].filter((v) => typeof v === "string").join(" ").trim();
-      if (!label || label.length > 80) continue;
-      if (SUBMIT_RE.test(label)) return el;
+      if (r.width < 12 || r.height < 8 || r.width > 460 || r.height > 160) continue;
+      const label = [el.textContent, el.value, el.getAttribute("aria-label"), el.title].filter((v) => typeof v === "string").join(" ").replace(/\s+/g, " ").trim();
+      if (!label || label.length > 90) continue;
+      if (!SUBMIT_RE.test(label)) continue;
+      try {
+        const st = window.getComputedStyle(el);
+        const clickable = ["BUTTON", "A", "INPUT"].includes(el.tagName) || el.getAttribute("role") === "button" ||
+          (st && st.cursor === "pointer") || /btn|button|verify|submit|next/i.test(String(el.className) + " " + String(el.id));
+        if (!clickable) continue;
+      } catch (_) {}
+      return el;
     }
     return null;
   }
@@ -568,21 +597,31 @@
   function waitForFrameDone(requestId, timeoutMs) {
     return new Promise((resolve) => {
       let done = false;
-      const finish = () => {
+      const finish = (payload) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
         pendingFrameDone.delete(requestId);
-        resolve(true);
+        resolve(payload || {});
       };
       const timer = setTimeout(() => {
         if (done) return;
         done = true;
         pendingFrameDone.delete(requestId);
-        resolve(false);
+        resolve(null);
       }, timeoutMs);
       pendingFrameDone.set(requestId, finish);
     });
+  }
+
+  function isCheckboxFrame(frame) {
+    try {
+      const r = frame.getBoundingClientRect();
+      const src = String(frame.src || "");
+      if (/recaptcha\/api2\/anchor|recaptcha.*anchor|hcaptcha.*(checkbox|anchor)|challenges\.cloudflare\.com/i.test(src) && r.height <= 160) return true;
+      if (r.height <= 110 && r.width >= 140 && r.width <= 420 && /captcha|turnstile/i.test(src + " " + (frame.title || ""))) return true;
+    } catch (_) {}
+    return false;
   }
 
   function summarizeResult(result) {
@@ -590,6 +629,248 @@
     if (answer.action === "type" && answer.text) return `Solved: ${answer.text}`;
     if (answer.action) return `Solved: ${answer.action} (${result.engine || result.model || "local"})`;
     return "Solved";
+  }
+
+  function findGridElements() {
+    const out = [];
+    const els = Array.from(document.querySelectorAll("div, section, form, main"));
+    for (const el of els) {
+      if (insideOverlay(el) || !isVisible(el)) continue;
+      const imgs = el.querySelectorAll("img");
+      if (imgs.length < 4) continue;
+      const hay = String(el.className || "") + " " + String(el.id || "");
+      if (!/captcha/i.test(hay)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 160 || r.height < 160 || r.width > 1400 || r.height > 1400) continue;
+      const txt = String(el.textContent || "").replace(/\s+/g, " ").trim();
+      if (!/select|choose|click|find|pick|verify|grid/i.test(txt)) continue;
+      // Skip inner grid-only wrappers that have no instruction text.
+      out.push(el);
+    }
+    // Prefer the narrowest container that still carries the instruction text.
+    out.sort((a, b) => {
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      return ra.width * ra.height - rb.width * rb.height;
+    });
+    return out;
+  }
+
+  function gridBounds(container) {
+    const cr = container.getBoundingClientRect();
+    let bottom = cr.bottom, right = cr.right;
+    const grid = container.querySelector(".captchaGrid, [class*='captcha-grid' i], [class*='captchaGrid' i], [class*='grid' i]");
+    if (grid && isVisible(grid)) {
+      const gr = grid.getBoundingClientRect();
+      bottom = Math.min(cr.bottom, gr.bottom);
+      right = Math.min(cr.right, Math.max(gr.right, cr.left + 100));
+    }
+    return { left: cr.left, top: cr.top, width: Math.max(1, right - cr.left), height: Math.max(1, bottom - cr.top) };
+  }
+
+  async function captureGridRect(container) {
+    const imgs = Array.from(container.querySelectorAll("img"));
+    for (let k = 0; k < 25; k++) {
+      if (imgs.length > 0 && imgs.every((i) => i.complete && i.naturalWidth > 0)) break;
+      await sleep(120);
+    }
+    let r = container.getBoundingClientRect();
+    const fully = r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth;
+    if (!fully) {
+      try { container.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }); } catch (_) {}
+      await sleep(220);
+    }
+    const bounds = gridBounds(container);
+    const clipped = {
+      left: Math.max(0, bounds.left), top: Math.max(0, bounds.top),
+      right: Math.min(window.innerWidth, bounds.left + bounds.width),
+      bottom: Math.min(window.innerHeight, bounds.top + bounds.height),
+    };
+    if (clipped.right - clipped.left < 20 || clipped.bottom - clipped.top < 20) throw new Error("CAPTCHA grid is outside the visible viewport");
+    const image = await cropRectBase64(clipped);
+    const visibleBounds = { left: clipped.left, top: clipped.top, width: clipped.right - clipped.left, height: clipped.bottom - clipped.top };
+    return { image, bounds: visibleBounds };
+  }
+
+  async function solveGridElement(container, force) {
+    if (solving) return false;
+    const fp = "grid|" + fingerprint(container, "grid");
+    if (!force && wasSeen(fp)) return false;
+    if (!force) seen.set(fp, Date.now());
+    solving = true;
+    showStatus("Captcha Decoder: solving CAPTCHA grid…", false);
+    try {
+      let avoid = [];
+      let lastHash = null;
+      let lastPoints = [];
+      let lastAnswerKey = "";
+      for (let round = 0; round < 5; round++) {
+        if (!document.documentElement.contains(container) || !isVisible(container) || container.querySelectorAll("img").length < 4) {
+          showStatus("Solved — CAPTCHA completed", false);
+          return true;
+        }
+        const { image, bounds } = await captureGridRect(container);
+        const h = hashString(image);
+        if (lastHash !== null && h !== lastHash) { avoid = []; lastPoints = []; lastAnswerKey = ""; }
+        lastHash = h;
+        if (lastPoints.length) {
+          for (const p of lastPoints) {
+            const xy = toPx(p, bounds);
+            if (xy) await humanClick(xy[0], xy[1]);
+            await sleep(uniform(120, 240));
+          }
+          lastPoints = [];
+          await sleep(uniform(200, 350));
+        }
+        const res = await sendMessage({ type: "CDC_SOLVE", image, textMode: false, avoid });
+        if (!res || !res.ok) {
+          if (res && res.modelNotReady) showStatus("Captcha Decoder: model is not downloaded yet. Open the Captcha Decoder app to finish the automatic model download.", true);
+          else showStatus(`Captcha Decoder: ${(res && res.error) || "Solve failed"}`, true);
+          return false;
+        }
+        const result = res.result || {};
+        const actions = result.actions || (result.answer ? [result.answer] : []);
+        if (result.answer) avoid.push(result.answer);
+        const ansAct = (result.answer && result.answer.action) || "";
+        const key = JSON.stringify(actions);
+        if (key === lastAnswerKey) {
+          showStatus("Captcha Decoder: model could not find another answer for this grid", true);
+          return false;
+        }
+        lastAnswerKey = key;
+        const answerPts = [];
+        for (const a of actions) {
+          if (a && a.action === "click" && Array.isArray(a.points)) {
+            for (const p of a.points) {
+              if (!Array.isArray(p) || p.length < 2) continue;
+              const x = Number(p[0]), y = Number(p[1]);
+              if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+              if (answerPts.some((q) => Math.abs(q[0] - x) <= 25 && Math.abs(q[1] - y) <= 25)) continue;
+              answerPts.push([x, y]);
+            }
+          }
+        }
+        if (ansAct === "click" || ansAct === "drag" || ansAct === "slide" || ansAct === "hold") {
+          await applyActions(actions, bounds);
+          lastPoints = answerPts;
+        } else {
+          showStatus("Captcha Decoder: unsupported grid answer", true);
+          return false;
+        }
+        await sleep(uniform(250, 450));
+        const btn = visibleSubmitButton(container) || visibleSubmitButton(document);
+        if (btn) {
+          const br = btn.getBoundingClientRect();
+          await humanClick(br.left + br.width * uniform(0.35, 0.65), br.top + br.height * uniform(0.35, 0.65));
+        }
+        await sleep(uniform(1100, 1500));
+        if (!document.documentElement.contains(container) || !isVisible(container) || container.querySelectorAll("img").length < 4) {
+          showStatus("Solved — CAPTCHA completed", false);
+          return true;
+        }
+        const pageTxt = String(document.body && document.body.innerText || "").slice(0, 3000);
+        if (/you (are|win|did it|passed|made it)|human verified|success|congratulations|level (up|complete)/i.test(pageTxt)) {
+          showStatus("Solved — CAPTCHA game completed", false);
+          return true;
+        }
+        // Same grid after Verify: retry with the next alternative answer.
+        showStatus(`Captcha Decoder: clicked CAPTCHA grid (round ${round + 1})`, false);
+      }
+      showStatus("Captcha Decoder: solved CAPTCHA grid", false);
+      return true;
+    } catch (err) {
+      showStatus(`Captcha Decoder: ${(err && err.message) || "failed"}`, true);
+      return false;
+    } finally {
+      solving = false;
+    }
+  }
+
+  function dedupePoints(points) {
+    const pts = [];
+    for (const p of (Array.isArray(points) ? points : [])) {
+      if (!Array.isArray(p) || p.length < 2) continue;
+      const x = Number(p[0]), y = Number(p[1]);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      if (pts.some((q) => Math.abs(q[0] - x) <= 25 && Math.abs(q[1] - y) <= 25)) continue;
+      pts.push([x, y]);
+    }
+    return pts;
+  }
+
+  function isRecaptchaBframe(frame) {
+    try { return /recaptcha\/(api2|enterprise)\/bframe/i.test(String(frame.src || "")); } catch (_) { return false; }
+  }
+
+  async function frameCommand(frame, payload, timeoutMs) {
+    const reqId = "cdc-" + Date.now() + "-" + Math.floor(Math.random() * 1e9);
+    const done = waitForFrameDone(reqId, timeoutMs || 15000);
+    try {
+      frame.contentWindow.postMessage({ source: "cdc-top", ...payload, requestId: reqId }, "*");
+    } catch (_) {}
+    return await done;
+  }
+
+  async function waitFrameTiles(frame) {
+    const p = await frameCommand(frame, { type: "CDC_WAIT_TILES" }, 11000);
+    return !!(p && p.tilesReady);
+  }
+
+  async function submitRecaptchaFrame(frame) {
+    return await frameCommand(frame, { type: "CDC_APPLY_ACTIONS", actions: [], submitOnly: true }, 16000);
+  }
+
+  async function solveRecaptchaFrame(frame) {
+    showStatus("Captcha Decoder: solving reCAPTCHA…", false);
+    let lastHash = null;
+    let unexpected = 0;
+    for (let round = 0; round < 10; round++) {
+      if (!document.documentElement.contains(frame) || !isVisible(frame)) {
+        showStatus("Solved — CAPTCHA completed", false);
+        return true;
+      }
+      await waitFrameTiles(frame);
+      const image = await captureElement(frame);
+      const h = hashString(image);
+      if (lastHash !== null && h !== lastHash) unexpected = 0;
+      lastHash = h;
+      const res = await sendMessage({ type: "CDC_SOLVE", image, textMode: false, avoid: [] });
+      if (!res || !res.ok) {
+        if (res && res.modelNotReady) showStatus("Captcha Decoder: model is not downloaded yet. Open the Captcha Decoder app to finish the automatic model download.", true);
+        else showStatus(`Captcha Decoder: ${(res && res.error) || "Solve failed"}`, true);
+        return false;
+      }
+      const result = res.result || {};
+      const actions = result.actions || (result.answer ? [result.answer] : []);
+      const ans = result.answer || actions[0] || {};
+      const act = String(ans.action || "").toLowerCase();
+      const pts = act === "click" ? dedupePoints(ans.points) : [];
+      if (pts.length > 0) {
+        showStatus(`Captcha Decoder: selecting ${pts.length} tile(s)…`, false);
+        await frameCommand(frame, { type: "CDC_APPLY_ACTIONS", actions: [{ ...ans, action: "click", points: pts }], autoSubmit: false }, 16000);
+        await sleep(uniform(300, 600));
+        continue;
+      }
+      if (act === "click") {
+        showStatus("Captcha Decoder: checking reCAPTCHA…", false);
+        const payload = await submitRecaptchaFrame(frame);
+        await sleep(uniform(900, 1300));
+        if (payload && payload.solved) { showStatus("Solved — CAPTCHA completed", false); return true; }
+        if (!document.documentElement.contains(frame) || !isVisible(frame)) { showStatus("Solved — CAPTCHA completed", false); return true; }
+        await waitFrameTiles(frame);
+        continue;
+      }
+      unexpected++;
+      if (unexpected >= 2) {
+        const payload = await submitRecaptchaFrame(frame);
+        await sleep(uniform(900, 1300));
+        if (payload && payload.solved) { showStatus("Solved — CAPTCHA completed", false); return true; }
+        if (!document.documentElement.contains(frame) || !isVisible(frame)) { showStatus("Solved — CAPTCHA completed", false); return true; }
+        unexpected = 0;
+      }
+      await waitFrameTiles(frame);
+    }
+    showStatus("Captcha Decoder: clicked through CAPTCHA rounds", false);
+    return true;
   }
 
   async function solveFrameElement(frame, force) {
@@ -600,37 +881,47 @@
     solving = true;
     showStatus("Captcha Decoder: solving locally…", false);
     try {
+      if (isCheckboxFrame(frame)) {
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const payload = await frameCommand(frame, { type: "CDC_APPLY_ACTIONS", actions: [], checkboxOnly: true }, 5000);
+          if (payload && payload.checkboxClicked) {
+            await sleep(uniform(700, 1100));
+            showStatus("Captcha Decoder: opened CAPTCHA challenge…", false);
+            return true;
+          }
+          await sleep(uniform(450, 750));
+        }
+        seen.delete(fp);
+        showStatus("Captcha Decoder: waiting for CAPTCHA checkbox…", false);
+        return false;
+      }
+      if (isRecaptchaBframe(frame)) {
+        return await solveRecaptchaFrame(frame);
+      }
       let avoid = [];
       let lastHash = null;
-      for (let round = 0; round < 4; round++) {
+      for (let round = 0; round < 5; round++) {
         if (!document.documentElement.contains(frame) || !isVisible(frame)) {
           showStatus("Solved — CAPTCHA completed", false);
           return true;
         }
+        await waitFrameTiles(frame);
         const image = await captureElement(frame);
         const h = hashString(image);
         if (lastHash !== null && h !== lastHash) avoid = [];
         lastHash = h;
         const res = await sendMessage({ type: "CDC_SOLVE", image, textMode: false, avoid });
         if (!res || !res.ok) {
-          if (res && res.modelNotReady) {
-            showStatus("Captcha Decoder: model is not downloaded yet. Open the Captcha Decoder app to finish the automatic model download.", true);
-          } else {
-            showStatus(`Captcha Decoder: ${(res && res.error) || "Solve failed"}`, true);
-          }
+          if (res && res.modelNotReady) showStatus("Captcha Decoder: model is not downloaded yet. Open the Captcha Decoder app to finish the automatic model download.", true);
+          else showStatus(`Captcha Decoder: ${(res && res.error) || "Solve failed"}`, true);
           return false;
         }
         const result = res.result || {};
         const actions = result.actions || (result.answer ? [result.answer] : []);
         if (result.answer) avoid.push(result.answer);
-        const reqId = "cdc-" + Date.now() + "-" + Math.floor(Math.random() * 1e9);
-        const done = waitForFrameDone(reqId, 12000);
-        try {
-          frame.contentWindow.postMessage({ source: "cdc-top", type: "CDC_APPLY_ACTIONS", actions, requestId: reqId }, "*");
-        } catch (_) {}
-        await done;
+        const payload = await frameCommand(frame, { type: "CDC_APPLY_ACTIONS", actions }, 14000);
         await sleep(uniform(900, 1400));
-        if (!document.documentElement.contains(frame) || !isVisible(frame)) {
+        if ((payload && (payload.solved || payload.checkboxClicked)) || !document.documentElement.contains(frame) || !isVisible(frame)) {
           showStatus("Solved — CAPTCHA completed", false);
           return true;
         }
@@ -704,7 +995,8 @@
     const list = candidates();
     for (const cand of list) {
       if (!isVisible(cand.el)) continue;
-      if (cand.kind === "frame") solveFrameElement(cand.el, !!force);
+      if (cand.kind === "grid") solveGridElement(cand.el, !!force);
+      else if (cand.kind === "frame") solveFrameElement(cand.el, !!force);
       else solveImageElement(cand.el, !!force);
       return;
     }
@@ -716,21 +1008,84 @@
   }
 
   if (!IS_TOP) {
+    function frameTilesReady() {
+      if (document.querySelector("td.rc-imageselect-tile.rc-imageselect-dynamic-selected")) return false;
+      const imgs = Array.from(document.querySelectorAll("td.rc-imageselect-tile img, .rc-image-tile-wrapper img"));
+      if (!imgs.length) return true;
+      return imgs.every((i) => i.complete && i.naturalWidth > 0);
+    }
+
+    async function waitForFrameTiles(ms) {
+      const t0 = Date.now();
+      let stable = 0;
+      while (Date.now() - t0 < ms) {
+        if (frameTilesReady()) {
+          stable++;
+          if (stable >= 3) return true;
+        } else stable = 0;
+        await sleep(200);
+      }
+      return false;
+    }
+
     window.addEventListener("message", (event) => {
       if (!event || event.source !== window.parent) return;
       const data = event.data;
       if (!data || typeof data !== "object") return;
+      if (data.source === "cdc-top" && data.type === "CDC_WAIT_TILES") {
+        (async () => {
+          const ready = await waitForFrameTiles(9000);
+          try { window.parent.postMessage({ source: "cdc-frame", type: "CDC_TILES_READY", requestId: data.requestId, tilesReady: ready }, "*"); } catch (_) {}
+        })();
+        return;
+      }
       if (data.source === "cdc-top" && data.type === "CDC_APPLY_ACTIONS") {
         (async () => {
+          let checkboxClicked = false;
+          let solved = false;
+          let needsMore = false;
+          let failed = false;
           try {
-            await applyActions(data.actions || []);
-            await sleep(uniform(220, 420));
-            if (cfg.autoSubmit !== false) await clickSubmitButton(document);
-            showStatus("Captcha Decoder: actions applied", false);
+            if (data.checkboxOnly) {
+              const checked = !!document.querySelector(".recaptcha-checkbox-checked, [aria-checked='true']");
+              const cb = document.querySelector("#recaptcha-anchor, [role='checkbox'], input[type='checkbox'], #checkbox, [class*='checkbox' i], [class*='anchor' i]");
+              if (cb && isVisible(cb) && !checked) {
+                const r = cb.getBoundingClientRect();
+                await humanClick(r.left + r.width * uniform(0.35, 0.65), r.top + r.height * uniform(0.35, 0.65));
+                showStatus("Captcha Decoder: checkbox clicked", false);
+              } else if (!checked) {
+                await humanClick(window.innerWidth * uniform(0.12, 0.25), window.innerHeight * uniform(0.4, 0.6));
+                showStatus("Captcha Decoder: checkbox clicked", false);
+              }
+              checkboxClicked = true;
+            } else if (data.submitOnly) {
+              if (cfg.autoSubmit !== false) await clickSubmitButton(document);
+              await sleep(uniform(1100, 1500));
+              const body = String(document.body && document.body.innerText || "").slice(0, 1500);
+              const tiles = document.querySelectorAll("td.rc-imageselect-tile").length;
+              needsMore = /new images|please also check/i.test(body);
+              failed = /try again|incorrect|please select|select all matching/i.test(body);
+              solved = !needsMore && !failed && (/verification complete|you are (verified|human)|success/i.test(body) || (tiles === 0 && body.trim().length < 300));
+              await waitForFrameTiles(7000);
+              showStatus(solved ? "Captcha Decoder: verification passed" : "Captcha Decoder: next round…", false);
+            } else {
+              await applyActions(data.actions || []);
+              if (data.autoSubmit === false) {
+                await sleep(uniform(200, 400));
+                await waitForFrameTiles(9000);
+              } else {
+                await sleep(uniform(220, 420));
+                if (cfg.autoSubmit !== false) await clickSubmitButton(document);
+                await sleep(uniform(650, 950));
+                const body = String(document.body && document.body.innerText || "").slice(0, 1200);
+                if (/verification complete|you are (verified|human)|success|congratulations/i.test(body)) solved = true;
+              }
+              showStatus("Captcha Decoder: actions applied", false);
+            }
           } catch (_) {
           } finally {
             try {
-              window.parent.postMessage({ source: "cdc-frame", type: "CDC_ACTIONS_DONE", requestId: data.requestId }, "*");
+              window.parent.postMessage({ source: "cdc-frame", type: "CDC_ACTIONS_DONE", requestId: data.requestId, checkboxClicked, solved, needsMore, failed }, "*");
             } catch (_) {}
           }
         })();
@@ -742,9 +1097,12 @@
       if (!data || typeof data !== "object") return;
       if (data.source === "cdc-frame" && data.type === "CDC_STATUS" && typeof data.text === "string") {
         showStatus(data.text, !!data.isError);
+      } else if (data.source === "cdc-frame" && data.type === "CDC_TILES_READY" && data.requestId) {
+        const finish = pendingFrameDone.get(data.requestId);
+        if (finish) finish({ tilesReady: !!data.tilesReady });
       } else if (data.source === "cdc-frame" && data.type === "CDC_ACTIONS_DONE" && data.requestId) {
         const finish = pendingFrameDone.get(data.requestId);
-        if (finish) finish();
+        if (finish) finish({ checkboxClicked: !!data.checkboxClicked, solved: !!data.solved, needsMore: !!data.needsMore, failed: !!data.failed });
       }
     });
     API.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

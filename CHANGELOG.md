@@ -2,6 +2,20 @@
 
 ## v1.2.0 (2026-12-27)
 
+### Fixed (real-site testing)
+- **john.fun/captcha-game grid CAPTCHAs:** the extension now detects the whole
+  instruction + image grid as one pointer-model board (instead of OCR-ing each
+  tile separately), waits for all tile images to load, de-duplicates model click
+  points, clicks tiles with humanized myuri paths, clicks Verify and continues
+  through levels. Verified reaching Level 2 in automated Chromium.
+- **Google reCAPTCHA v2 demo:** checkbox iframe is clicked directly (with retry
+  while the frame is still loading), never sent to the image model; the bframe
+  challenge uses reCAPTCHA's dynamic 3x3 loop: select matching tiles, wait until
+  clicked tiles are replaced and loaded (`rc-imageselect-dynamic-selected` gone),
+  re-solve the new images, and click Verify only when no matches remain.
+- **Text input targeting:** only `<input>`/`<textarea>` elements are treated as
+  text targets (`Illegal invocation` fix) and the native value setter is guarded.
+
 ### Added
 - **Human-like mouse movement in the Firefox and Chrome/Brave/Edge extensions.**
   Every click, multi-click, drag, slider and press-and-hold gesture now travels
