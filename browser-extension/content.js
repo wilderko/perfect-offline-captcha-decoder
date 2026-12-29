@@ -364,6 +364,7 @@
 
   function isUsableInput(el) {
     if (!el || !el.isConnected) return false;
+    if (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA") return false;
     if (el.disabled || el.readOnly) return false;
     if (el.tagName === "INPUT" && el.type && !["text", "search", "tel", "email", ""].includes(String(el.type).toLowerCase())) return false;
     const r = el.getBoundingClientRect();
@@ -399,19 +400,25 @@
   }
 
   function setNativeValue(el, value) {
-    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    const desc = Object.getOwnPropertyDescriptor(proto, "value");
-    if (desc && desc.set) desc.set.call(el, value);
-    else el.value = value;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
+    try {
+      const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const desc = Object.getOwnPropertyDescriptor(proto, "value");
+      if (desc && typeof desc.set === "function") desc.set.call(el, value);
+      else el.value = value;
+    } catch (_) {
+      try { el.value = value; } catch (_) {}
+    }
+    try {
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    } catch (_) {}
   }
 
   async function typeTextHuman(text) {
     if (!text) return false;
     let target = document.activeElement;
     if (!isUsableInput(target) && !(target && target.isContentEditable)) {
-      target = Array.from(document.querySelectorAll("input, textarea, [contenteditable='true']")).find((el) => isVisible(el) && isUsableInput(el));
+      target = Array.from(document.querySelectorAll("input, textarea, [contenteditable='true']")).find((el) => isVisible(el) && (isUsableInput(el) || el.isContentEditable));
     }
     if (!target) return false;
     const r = target.getBoundingClientRect();
